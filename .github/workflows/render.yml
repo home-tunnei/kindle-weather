@@ -2,26 +2,21 @@ name: Render Kindle weather
 
 on:
   schedule:
-    - cron: "*/30 * * * *"   # every 30 minutes (GitHub may run it a few minutes late)
+    - cron: "7,37 * * * *"   # twice an hour, off the busy :00/:30 slots (GitHub may still run it late)
   workflow_dispatch:          # "Run workflow" button for testing
   push:
     branches: [main]
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write             # to push the image to the "image" branch
 
 concurrency:
-  group: pages
+  group: render
   cancel-in-progress: true
 
 jobs:
   render:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -36,18 +31,26 @@ jobs:
 
       - name: Screenshot the dashboard
         run: |
-          mkdir -p site
+          mkdir -p out
           google-chrome --headless=new --disable-gpu --hide-scrollbars \
             --force-device-scale-factor=1 --window-size=1072,1448 \
             --virtual-time-budget=15000 \
             --screenshot="$PWD/shot.png" "file://$PWD/index.html"
           # Kindle Paperwhite 3: 1072x1448, 8-bit grayscale
-          convert shot.png -crop 1072x1448+0+0 +repage -colorspace Gray -depth 8 site/dashboard.png
-          identify site/dashboard.png
+          convert shot.png -crop 1072x1448+0+0 +repage -colorspace Gray -depth 8 out/dashboard.png
+          identify out/dashboard.png
 
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-
-      - id: deploy
-        uses: actions/deploy-pages@v4
+      # The Kindle downloads it from:
+      # https://raw.githubusercontent.com/<owner>/kindle-weather/image/dashboard.png
+      # The branch is replaced each time, so it always holds a single commit.
+      - name: Publish to the "image" branch
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd out
+          git init -q -b image
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dashboard.png
+          git commit -q -m "Dashboard $(TZ=Europe/London date '+%Y-%m-%d %H:%M')"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" image
