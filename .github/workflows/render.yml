@@ -1,0 +1,53 @@
+name: Render Kindle weather
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"   # every 30 minutes (GitHub may run it a few minutes late)
+  workflow_dispatch:          # "Run workflow" button for testing
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ImageMagick if missing
+        run: command -v convert || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
+
+      - name: Check the forecast loaded
+        run: |
+          google-chrome --headless=new --disable-gpu --virtual-time-budget=15000 \
+            --dump-dom "file://$PWD/index.html" > dom.html
+          grep -q 'data-ready="ok"' dom.html || { echo "Forecast failed to load; keeping the last image."; exit 1; }
+
+      - name: Screenshot the dashboard
+        run: |
+          mkdir -p site
+          google-chrome --headless=new --disable-gpu --hide-scrollbars \
+            --force-device-scale-factor=1 --window-size=1072,1448 \
+            --virtual-time-budget=15000 \
+            --screenshot="$PWD/shot.png" "file://$PWD/index.html"
+          # Kindle Paperwhite 3: 1072x1448, 8-bit grayscale
+          convert shot.png -crop 1072x1448+0+0 +repage -colorspace Gray -depth 8 site/dashboard.png
+          identify site/dashboard.png
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
