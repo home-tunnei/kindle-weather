@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kindle Weather</title>
+<!-- Kindle Paperwhite 3: 1072 x 1448, 16-level grayscale. Rendered to PNG by headless Chrome. -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1072px; height: 1448px; background: #fff; color: #000; overflow: hidden; }
+  body { position: relative; padding: 44px 56px 0;
+         font-family: "Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif; }
+
+  .header { display: flex; justify-content: space-between; align-items: baseline;
+            border-bottom: 4px solid #000; padding-bottom: 18px; }
+  .place { font-size: 50px; font-weight: 700; }
+  .date  { font-size: 34px; }
+
+  .now { display: flex; align-items: center; gap: 28px; padding: 22px 0 20px; }
+  .now svg { width: 300px; height: 300px; flex: none; }
+  .temp { font-size: 230px; font-weight: 700; line-height: .9; letter-spacing: -8px; }
+  .cond { font-size: 48px; font-weight: 700; margin-top: 16px; }
+  .details { font-size: 32px; color: #222; margin-top: 10px; line-height: 1.45; }
+
+  .stats { display: flex; border-top: 2px solid #000; border-bottom: 2px solid #000; }
+  .stat { flex: 1; padding: 16px 0 18px; text-align: center; }
+  .stat + .stat { border-left: 2px solid #aaa; }
+  .label, h2 { font-size: 24px; font-weight: 700; text-transform: uppercase; letter-spacing: 3px; color: #555; }
+  .value { font-size: 44px; font-weight: 700; margin-top: 6px; }
+
+  h2 { margin: 22px 0 4px; }
+
+  .hourly { display: flex; }
+  .hour { flex: 1; text-align: center; }
+  .hour .t { font-size: 28px; }
+  .hour svg { width: 100px; height: 100px; display: block; margin: 2px auto; }
+  .hour .v { font-size: 40px; font-weight: 700; }
+  .hour .p { font-size: 24px; color: #555; margin-top: 4px; }
+
+  .row { display: flex; align-items: center; height: 70px; border-top: 1px solid #bbb; }
+  .day  { width: 150px; font-size: 36px; font-weight: 700; }
+  .row svg { width: 70px; height: 70px; flex: none; }
+  .rain { width: 110px; text-align: right; font-size: 28px; color: #555; }
+  .lo   { width: 100px; text-align: right; font-size: 36px; color: #444; }
+  .bar  { flex: 1; height: 16px; background: #ddd; border-radius: 8px; margin: 0 22px; position: relative; }
+  .bar i { position: absolute; top: 0; bottom: 0; background: #000; border-radius: 8px; }
+  .hi   { width: 80px; font-size: 36px; font-weight: 700; }
+
+  .footer { position: absolute; left: 56px; right: 56px; bottom: 20px;
+            display: flex; justify-content: space-between; font-size: 22px; color: #666; }
+  .error { font-size: 40px; padding-top: 200px; text-align: center; }
+</style>
+</head>
+<body data-ready="no">
+<div id="app"></div>
+<script>
+// ---- Settings -------------------------------------------------------------
+const PLACE = "Brent, London";
+const LAT = 51.5588, LON = -0.2817;        // Wembley / Brent
+const TZ = "Europe/London";
+// ---------------------------------------------------------------------------
+
+const API = "https://api.open-meteo.com/v1/forecast"
+  + `?latitude=${LAT}&longitude=${LON}&timezone=${encodeURIComponent(TZ)}`
+  + "&wind_speed_unit=mph&forecast_days=6"
+  + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day"
+  + "&hourly=temperature_2m,precipitation_probability,weather_code,is_day"
+  + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset";
+
+const DAYS = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+
+// Open-Meteo returns local times like "2026-12-13T18:15"; read them as plain strings
+// so the result doesn't depend on the clock/timezone of the machine rendering it.
+const hhmm = s => s.slice(11, 16);
+const ymd  = s => s.slice(0, 10).split("-").map(Number);
+const weekday = s => { const [y,m,d] = ymd(s); return new Date(Date.UTC(y, m-1, d)).getUTCDay(); };
+const deg = t => `${Math.round(t)}°`;
+const compass = d => ["N","NE","E","SE","S","SW","W","NW"][Math.round(d / 45) % 8];
+
+function describe(c) {
+  if (c === 0) return "Clear";
+  if (c === 1) return "Mostly clear";
+  if (c === 2) return "Partly cloudy";
+  if (c === 3) return "Overcast";
+  if (c === 45 || c === 48) return "Fog";
+  if (c >= 51 && c <= 57) return "Drizzle";
+  if (c === 61 || c === 80) return "Light rain";
+  if (c === 63 || c === 81) return "Rain";
+  if (c === 65 || c === 82) return "Heavy rain";
+  if (c === 66 || c === 67) return "Freezing rain";
+  if (c >= 71 && c <= 77) return "Snow";
+  if (c === 85 || c === 86) return "Snow showers";
+  if (c >= 95) return "Thunderstorm";
+  return "—";
+}
+
+// ---- Icons (100x100 SVG, black on white) ----------------------------------
+const CLOUD = `<circle cx="35" cy="58" r="16"/><circle cx="56" cy="45" r="22"/>
+               <circle cx="74" cy="60" r="14"/><rect x="22" y="56" width="56" height="18" rx="9"/>`;
+const cloud = (dx, dy, s, fill = "#fff") =>
+  `<g transform="translate(${dx} ${dy}) scale(${s})">
+     <g fill="#000" stroke="#000" stroke-width="12">${CLOUD}</g><g fill="${fill}">${CLOUD}</g></g>`;
+function sun(cx, cy, r) {
+  let rays = "";
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4, c = Math.cos(a), s = Math.sin(a);
+    rays += `<line x1="${cx + c*(r+7)}" y1="${cy + s*(r+7)}" x2="${cx + c*(r+16)}" y2="${cy + s*(r+16)}"/>`;
+  }
+  return `<g stroke="#000" stroke-width="6" stroke-linecap="round" fill="#fff">
+            <circle cx="${cx}" cy="${cy}" r="${r}"/>${rays}</g>`;
+}
+const moon = (cx, cy, r) =>
+  `<path d="M${cx+r*0.35} ${cy-r} A${r} ${r} 0 1 0 ${cx+r} ${cy+r*0.45} A${r*0.8} ${r*0.8} 0 0 1 ${cx+r*0.35} ${cy-r} Z"
+         fill="#fff" stroke="#000" stroke-width="6" stroke-linejoin="round"/>`;
+const sky = (day, cx, cy, r) => day ? sun(cx, cy, r) : moon(cx, cy, r);
+const lines = (pts, w = 6, color = "#000") =>
+  `<g stroke="${color}" stroke-width="${w}" stroke-linecap="round">` +
+  pts.map(([a,b,c,d]) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}"/>`).join("") + "</g>";
+const flake = (x, y) => lines([[x-6,y,x+6,y],[x-3,y-5,x+3,y+5],[x-3,y+5,x+3,y-5]], 4);
+
+function icon(code, isDay) {
+  const day = isDay !== 0;
+  let g;
+  if (code === 0)            g = day ? sun(50, 50, 22) : moon(50, 50, 28);
+  else if (code <= 2)        g = sky(day, 36, 36, 15) + cloud(10, 12, .88);
+  else if (code === 3)       g = cloud(-8, -12, .78, "#999") + cloud(6, 6, .9);
+  else if (code <= 48)       g = cloud(0, -14, 1) + lines([[18,74,82,74],[26,84,74,84],[18,94,82,94]], 5);
+  else if (code <= 57)       g = cloud(0, -14, 1) + lines([[34,72,32,78],[50,76,48,82],[66,72,64,78],[42,88,40,94],[58,88,56,94]], 5);
+  else if (code <= 67 || (code >= 80 && code <= 82)) {
+    const heavy = [65, 67, 82].includes(code);
+    const drops = [[36,70,30,88],[52,70,46,88],[68,70,62,88]];
+    if (heavy) drops.push([44,84,40,96],[60,84,56,96]);
+    g = (code >= 80 ? sky(day, 72, 22, 12) : "") + cloud(0, -14, 1) + lines(drops, 6);
+  }
+  else if (code <= 86)       g = cloud(0, -14, 1) + flake(34, 78) + flake(54, 86) + flake(70, 76);
+  else                       g = cloud(0, -14, 1) + `<polygon points="54,62 38,84 50,84 42,100 66,76 54,76 62,62" fill="#000"/>`;
+  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">${g}</svg>`;
+}
+
+// ---- Render -----------------------------------------------------------------
+function render(w) {
+  const c = w.current, h = w.hourly, d = w.daily;
+  const [y, m, dd] = ymd(c.time);
+  const today = 0;
+
+  // Next 24 hours, every 3 hours, starting from the next full hour.
+  let start = h.time.findIndex(t => t > c.time);
+  if (start < 0) start = 0;
+  const hours = [];
+  for (let i = start; i < h.time.length && hours.length < 8; i += 3) hours.push(i);
+
+  // Chance of rain for the rest of today (ignores rain that already happened this morning).
+  const todayStr = c.time.slice(0, 10);
+  const rest = h.time.map((t, i) => i).filter(i => h.time[i] >= c.time.slice(0, 13) && h.time[i].startsWith(todayStr));
+  const restOfDayRain = rest.length ? Math.max(...rest.map(i => h.precipitation_probability[i] ?? 0)) : 0;
+
+  // Next 5 days; the bars share one temperature scale.
+  const days = [1, 2, 3, 4, 5].filter(i => i < d.time.length);
+  const lo = Math.min(...days.map(i => d.temperature_2m_min[i]));
+  const hi = Math.max(...days.map(i => d.temperature_2m_max[i]));
+  const pct = t => ((t - lo) / Math.max(1, hi - lo)) * 100;
+
+  document.getElementById("app").innerHTML = `
+    <div class="header">
+      <div class="place">${PLACE}</div>
+      <div class="date">${DAYS[weekday(c.time)]} ${dd} ${MONTHS[m-1]}</div>
+    </div>
+
+    <div class="now">
+      ${icon(c.weather_code, c.is_day)}
+      <div>
+        <div class="temp">${deg(c.temperature_2m)}</div>
+        <div class="cond">${describe(c.weather_code)}</div>
+        <div class="details">
+          Feels like ${deg(c.apparent_temperature)}<br>
+          Wind ${Math.round(c.wind_speed_10m)} mph ${compass(c.wind_direction_10m)} · Humidity ${c.relative_humidity_2m}%
+        </div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="label">High / Low</div>
+        <div class="value">${deg(d.temperature_2m_max[today])} / ${deg(d.temperature_2m_min[today])}</div></div>
+      <div class="stat"><div class="label">Rain today</div>
+        <div class="value">${restOfDayRain}%</div></div>
+      <div class="stat"><div class="label">Sunrise</div>
+        <div class="value">${hhmm(d.sunrise[today])}</div></div>
+      <div class="stat"><div class="label">Sunset</div>
+        <div class="value">${hhmm(d.sunset[today])}</div></div>
+    </div>
+
+    <h2>Next 24 hours</h2>
+    <div class="hourly">
+      ${hours.map(i => `
+        <div class="hour">
+          <div class="t">${hhmm(h.time[i])}</div>
+          ${icon(h.weather_code[i], h.is_day[i])}
+          <div class="v">${deg(h.temperature_2m[i])}</div>
+          <div class="p">${h.precipitation_probability[i] ?? 0}% rain</div>
+        </div>`).join("")}
+    </div>
+
+    <h2>Next 5 days</h2>
+    <div class="daily">
+      ${days.map(i => `
+        <div class="row">
+          <div class="day">${DAYS[weekday(d.time[i])].slice(0, 3)}</div>
+          ${icon(d.weather_code[i], 1)}
+          <div class="rain">${d.precipitation_probability_max[i] ?? 0}%</div>
+          <div class="lo">${deg(d.temperature_2m_min[i])}</div>
+          <div class="bar"><i style="left:${pct(d.temperature_2m_min[i])}%;
+                                     right:${100 - pct(d.temperature_2m_max[i])}%"></i></div>
+          <div class="hi">${deg(d.temperature_2m_max[i])}</div>
+        </div>`).join("")}
+    </div>
+
+    <div class="footer"><span>Updated ${hhmm(c.time)}</span><span>Open-Meteo</span></div>`;
+  document.body.dataset.ready = "ok";
+}
+
+fetch(API)
+  .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+  .then(render)
+  .catch(e => {
+    document.getElementById("app").innerHTML = `<div class="error">Weather unavailable<br>${e.message}</div>`;
+    document.body.dataset.ready = "error";
+  });
+</script>
+</body>
+</html>
