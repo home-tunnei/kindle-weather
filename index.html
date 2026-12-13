@@ -7,12 +7,12 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 1072px; height: 1448px; background: #fff; color: #000; overflow: hidden; }
-  body { position: relative; padding: 44px 56px 0;
+  body { position: relative; padding: 48px 80px 0;
          font-family: "Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif; }
 
   .header { display: flex; justify-content: space-between; align-items: baseline;
             border-bottom: 4px solid #000; padding-bottom: 18px; }
-  .place { font-size: 50px; font-weight: 700; }
+  .place { font-size: 48px; font-weight: 700; }
   .date  { font-size: 34px; }
 
   .now { display: flex; align-items: center; gap: 28px; padding: 22px 0 20px; }
@@ -45,7 +45,7 @@
   .bar i { position: absolute; top: 0; bottom: 0; background: #000; border-radius: 8px; }
   .hi   { width: 80px; font-size: 36px; font-weight: 700; }
 
-  .footer { position: absolute; left: 56px; right: 56px; bottom: 20px;
+  .footer { position: absolute; left: 80px; right: 80px; bottom: 28px;
             display: flex; justify-content: space-between; font-size: 22px; color: #666; }
   .error { font-size: 40px; padding-top: 200px; text-align: center; }
 </style>
@@ -163,7 +163,7 @@ function render(w) {
   document.getElementById("app").innerHTML = `
     <div class="header">
       <div class="place">${PLACE}</div>
-      <div class="date">${DAYS[weekday(c.time)]} ${dd} ${MONTHS[m-1]}</div>
+      <div class="date">${DAYS[weekday(c.time)]} ${dd} ${MONTHS[m-1].slice(0, 3)}</div>
     </div>
 
     <div class="now">
